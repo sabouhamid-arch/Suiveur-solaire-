@@ -20,6 +20,120 @@ int ldrbr = 33;  // Bottom Right LDR
 int ldrtl = 34;  // Top Left     LDR
 int ldrtr = 35;  // Top Right    LDR
 
+
+#include <math.h>
+
+// Project geographical coordinates
+const double latitude = 33.89;
+const double longitude = -5.55;
+const double utcOffset = 1.0; // Morocco UTC+1 (verify at runtime)
+
+// Solar position results
+struct SolarPosition {
+  double azimuth;
+  double elevation;
+};
+
+// Check leap year
+int daysInYear(int year) {
+  return ((year % 4 == 0 && year % 100 != 0) ||
+          (year % 400 == 0)) ? 366 : 365;
+}
+
+// Calculate day number in the year
+int dayOfYear(int year, int month, int day) {
+  const int monthDays[] = {
+    31, 28, 31, 30, 31, 30,
+    31, 31, 30, 31, 30, 31
+  };
+
+  int result = day;
+
+  for (int i = 0; i < month - 1; i++) {
+    result += monthDays[i];
+  }
+
+  if (month > 2 && daysInYear(year) == 366) {
+    result++;
+  }
+
+  return result;
+}
+
+// Astronomical solar position calculation
+SolarPosition calculateSolarPosition(DateTime now) {
+
+  int year = now.year();
+  int day = dayOfYear(year, now.month(), now.day());
+
+  double hour = now.hour()
+              + now.minute() / 60.0
+              + now.second() / 3600.0;
+
+  double gamma = 2.0 * PI / daysInYear(year) *
+                 (day - 1 + (hour - 12.0) / 24.0);
+
+  // Equation of Time (minutes)
+  double eqTime = 229.18 * (
+      0.000075
+      + 0.001868 * cos(gamma)
+      - 0.032077 * sin(gamma)
+      - 0.014615 * cos(2 * gamma)
+      - 0.040849 * sin(2 * gamma)
+  );
+
+  // Solar declination (radians)
+  double declination =
+      0.006918
+      - 0.399912 * cos(gamma)
+      + 0.070257 * sin(gamma)
+      - 0.006758 * cos(2 * gamma)
+      + 0.000907 * sin(2 * gamma)
+      - 0.002697 * cos(3 * gamma)
+      + 0.001480 * sin(3 * gamma);
+
+  // True Solar Time (minutes)
+  double solarTime = hour * 60.0
+                   + eqTime
+                   + 4.0 * longitude
+                   - 60.0 * utcOffset;
+
+  while (solarTime < 0) solarTime += 1440;
+  while (solarTime >= 1440) solarTime -= 1440;
+
+  // Hour angle
+  double hourAngle = solarTime / 4.0 - 180.0;
+  double H = hourAngle * PI / 180.0;
+
+  double lat = latitude * PI / 180.0;
+
+  // Solar elevation
+  double cosZenith =
+      sin(lat) * sin(declination) +
+      cos(lat) * cos(declination) * cos(H);
+
+  cosZenith = constrain(cosZenith, -1.0, 1.0);
+
+  double zenith = acos(cosZenith);
+  double elevation = 90.0 - zenith * 180.0 / PI;
+
+  // Solar azimuth (clockwise from North)
+  double azimuth = atan2(
+      sin(H),
+      cos(H) * sin(lat) -
+      tan(declination) * cos(lat)
+  ) * 180.0 / PI + 180.0;
+
+  if (azimuth >= 360.0) azimuth -= 360.0;
+
+  SolarPosition result;
+  result.azimuth = azimuth;
+  result.elevation = elevation;
+
+  return result;
+}
+
+
 void setup() {
 //LDR
   horizontal.attach(18);
@@ -50,6 +164,16 @@ void loop() {
     lastRTC = millis();
 
     DateTime now = rtc.now();
+
+SolarPosition sun = calculateSolarPosition(now);
+
+Serial.print("Azimuth: ");
+Serial.print(sun.azimuth);
+Serial.println(" degrees");
+
+Serial.print("Elevation: ");
+Serial.print(sun.elevation);
+Serial.println(" degrees");
 
     Serial.print(now.year());
     Serial.print("/");
