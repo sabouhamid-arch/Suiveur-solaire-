@@ -330,25 +330,3 @@ if (millis() - dernierTemps >= PERIODE_MS) {
 delay(dtime);
 }
 
-  vertical.write(servovert);
-}
-
-// Horizontal correction
-if (abs(dhoriz) > tol) {
-  if (dhoriz > 0) {
-    servohori--;
-  } else {
-    servohori++;
-  }
-
-  servohori = constrain(
-    servohori,
-    servohoriLimitLow,
-    servohoriLimitHigh
-  );
-
-  horizontal.write(servohori);
-}
-
-delay(dtime);
-}
