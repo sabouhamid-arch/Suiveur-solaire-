@@ -1,7 +1,14 @@
 #include <ESP32Servo.h>
 #include <Wire.h>
 #include <RTClib.h>
+#include <Adafruit_INA219.h>
+#include <math.h>
 
+struct Mesure {
+  float tension_V;
+  float courant_mA;
+  float puissance_mW;
+};
 RTC_DS3231 rtc;
 
 Servo horizontal;        // Horizontal Servo Motor
@@ -21,7 +28,7 @@ int ldrtl = 34;  // Top Left     LDR
 int ldrtr = 35;  // Top Right    LDR
 
 
-#include <math.h>
+
 
 // Project geographical coordinates
 const double latitude = 33.89;
@@ -132,6 +139,19 @@ SolarPosition calculateSolarPosition(DateTime now) {
 
   return result;
 }
+// INA219 sensors
+Adafruit_INA219 inaFixe(0x40);
+Adafruit_INA219 inaSuiveur(0x41);
+
+
+
+Mesure mFixe, mSuiveur;
+
+// Measurement period
+const unsigned long PERIODE_MS = 1000;
+unsigned long dernierTemps = 0;
+
+
 
 
 void setup() {
@@ -152,8 +172,45 @@ void setup() {
 
   if (rtc.lostPower()) {
     rtc.adjust(DateTime(F(__DATE__), F(__TIME__)));
+
+
   }
+
+// Initialize INA219 sensors
+if (!inaFixe.begin()) {
+  Serial.println("INA219 FIXE not found!");
+  while (1) delay(10);
 }
+
+if (!inaSuiveur.begin()) {
+  Serial.println("INA219 SUIVEUR not found!");
+  while (1) delay(10);
+}
+
+// Calibration
+inaFixe.setCalibration_32V_1A();
+inaSuiveur.setCalibration_32V_1A();
+
+}
+
+
+Mesure lireCapteur(Adafruit_INA219 &ina) {
+  Mesure m;
+
+  float vBus_V = ina.getBusVoltage_V();
+  float vShunt_mV = ina.getShuntVoltage_mV();
+
+  m.tension_V = vBus_V + (vShunt_mV / 1000.0);
+  m.courant_mA = ina.getCurrent_mA();
+
+  if (m.courant_mA < 0)
+    m.courant_mA = 0;
+
+  m.puissance_mW = m.tension_V * m.courant_mA;
+
+  return m;
+}
+
 
 void loop() {
 
@@ -224,6 +281,54 @@ if (abs(dvert) > tol) {
     servovertLimitLow,
     servovertLimitHigh
   );
+
+  vertical.write(servovert);
+}
+
+// Horizontal correction
+if (abs(dhoriz) > tol) {
+  if (dhoriz > 0) {
+    servohori--;
+  } else {
+    servohori++;
+  }
+
+  servohori = constrain(
+    servohori,
+    servohoriLimitLow,
+    servohoriLimitHigh
+  );
+
+  horizontal.write(servohori);
+}
+
+// Read both panels every second
+if (millis() - dernierTemps >= PERIODE_MS) {
+  dernierTemps = millis();
+
+  mFixe = lireCapteur(inaFixe);
+  mSuiveur = lireCapteur(inaSuiveur);
+
+  Serial.print("Fixed - V: ");
+  Serial.print(mFixe.tension_V);
+  Serial.print(" V | I: ");
+  Serial.print(mFixe.courant_mA);
+  Serial.print(" mA | P: ");
+  Serial.print(mFixe.puissance_mW);
+  Serial.println(" mW");
+
+  Serial.print("Tracker - V: ");
+  Serial.print(mSuiveur.tension_V);
+  Serial.print(" V | I: ");
+  Serial.print(mSuiveur.courant_mA);
+  Serial.print(" mA | P: ");
+  Serial.print(mSuiveur.puissance_mW);
+  Serial.println(" mW");
+}
+
+
+delay(dtime);
+}
 
   vertical.write(servovert);
 }
